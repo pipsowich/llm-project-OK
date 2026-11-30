@@ -4,7 +4,7 @@ from collections.abc import Callable
 
 from assistant.graphrag.search import global_search, local_search
 from assistant.infra.erp_client import ErpClient, ErpNotFound, ErpRejected
-from assistant.infra.grounding import canonical_name
+from assistant.infra.grounding import canonical_name, code_type, find_codes
 from assistant.infra.llm import LLMClient
 from assistant.infra.schemas import KnowledgeBase
 
@@ -99,9 +99,20 @@ def build_tools(kb: KnowledgeBase, llm: LLMClient, erp: ErpClient) -> dict[str, 
         error = validate_arguments("search_knowledge", {"question": question})
         if error:
             return {"error": error}
+
+        text = question.casefold()
+        codes = find_codes(question)
+        by_type = {code_type(code): code for code in codes}
+        if (
+            len(codes) == 2
+            and by_type.keys() == {"Model", "ErrorCode"}
+            and ("детал" in text or "заказ" in text)
+            and any(term in text for term in ("склад", "остат", "цен", "стоит", "наличии"))
+        ):
+            question = f"Какую деталь заказать при ошибке {by_type['ErrorCode']} на {by_type['Model']}?"
+
         answer = local_search(question, kb, llm)
         return {"answer": answer.text, "facts": answer.facts, "sources": answer.sources, "refused": answer.refused}
-
     def summarize_topic(question: str) -> dict:
         error = validate_arguments("summarize_topic", {"question": question})
         if error:
